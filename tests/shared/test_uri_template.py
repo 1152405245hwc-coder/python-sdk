@@ -871,10 +871,10 @@ def test_roundtrip_expand_then_match(template: str, variables: dict[str, str | l
 def test_match_non_exploded_path_list_returns_a_joined_string() -> None:
     """A list expanded through `items{/ids}` matches as one string, and that string re-encodes.
 
-    `expand()` comma-joins the items. `match()` returns `"a,b"`, and expanding
-    that match percent-encodes the comma, so the URI is `items/a%2Cb`. Pinned
-    current behavior: RFC 6570 specifies expansion, and a comma may be scalar
-    content, so matching does not split it back into a list.
+    `expand()` comma-joins the items into `items/a,b`. A path segment does not
+    stop at a raw comma, so matching succeeds and `ids` is the scalar `"a,b"`.
+    Expanding that scalar percent-encodes the comma, which is a different URI
+    from the list expansion. Pinned current behavior.
     """
     template = UriTemplate.parse("items{/ids}")
     uri = template.expand({"ids": ["a", "b"]})
@@ -888,9 +888,10 @@ def test_match_non_exploded_path_list_returns_a_joined_string() -> None:
 def test_match_non_exploded_simple_list_expansion_is_not_a_match() -> None:
     """`items/{ids}` does not match the URI produced by expanding a list.
 
-    Simple expansion stops at a comma, so `items/a,b` — the expansion of
-    `["a", "b"]` — is not a match. Pinned current behavior, same limit as
-    the non-exploded path form, with a different result: no match at all.
+    Expansion emits the raw comma: `["a", "b"]` becomes `items/a,b`. Matching
+    stops at that comma, so the URI is not a match. Pinned current behavior —
+    the stop is during matching, where a simple variable treats a raw comma as
+    a delimiter.
     """
     template = UriTemplate.parse("items/{ids}")
     uri = template.expand({"ids": ["a", "b"]})
@@ -923,6 +924,23 @@ def test_match_keeps_a_scalar_comma_and_an_exploded_list_item() -> None:
     assert isinstance(exploded_match, dict)
     assert exploded_match == values
     assert exploded.expand(exploded_match) == exploded_uri
+
+
+def test_reserved_expansion_collides_a_scalar_comma_with_a_list() -> None:
+    """`{+ids}` expands a scalar comma and a two-item list to the same URI.
+
+    Reserved expansion leaves the comma literal, so `"a,b"` and `["a", "b"]`
+    both become `a,b`, and matching that URI returns the scalar `"a,b"`.
+    Pinned current behavior: unlike a path segment, the raw separator and the
+    scalar content are the same expansion.
+    """
+    template = UriTemplate.parse("{+ids}")
+    assert template.expand({"ids": "a,b"}) == "a,b"
+    assert template.expand({"ids": ["a", "b"]}) == "a,b"
+    matched = template.match("a,b")
+    assert isinstance(matched, dict)
+    assert matched == {"ids": "a,b"}
+    assert template.expand(matched) == "a,b"
 
 
 def test_match_simple_var_accepts_empty() -> None:

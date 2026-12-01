@@ -77,21 +77,25 @@ handler takes a list.
 
 `expand()` accepts a list for any variable. A non-exploded variable
 comma-joins the items, which is the expansion RFC 6570 specifies.
-`match()` returns that text as one string. A comma in the URI may be
-the join between list items or text inside a single value, and
-matching has no way to decide which. RFC 6570 specifies expansion
-rather than a general inverse, so the SDK does not split on those
-commas.
+When a match succeeds, the variable comes back as one string. For
+some operators the match fails instead. The failure is in matching:
+expansion still emits the raw comma. A simple variable stops at that
+comma, so `items/{ids}` expanded with `["a", "b"]` is `items/a,b`,
+and that URI does not match.
 
-`items{/ids}` expanded with `["a", "b"]` produces `items/a,b`.
-Matching that URI returns `{"ids": "a,b"}`. Expanding the match
-percent-encodes the comma and produces `items/a%2Cb`. The simple form
-stops at the comma: `items/{ids}` expanded with the same list is also
-`items/a,b`, and that URI does not match the template.
+A path segment does not stop at a comma. `items{/ids}` expanded with
+the same list is also `items/a,b`, and matching returns
+`{"ids": "a,b"}`. Expanding that match percent-encodes the comma and
+produces `items/a%2Cb`. The scalar `{"ids": "a,b"}` expands straight
+to that encoded form, through `items{/ids}` or `items/{ids}`, and
+matching `items/a%2Cb` returns `{"ids": "a,b"}`. The list expansion
+keeps a raw comma; the scalar expansion uses `%2C`.
 
-A comma that belongs to one scalar still round-trips. Expanding
-`{"ids": "a,b"}` through `items{/ids}` or `items/{ids}` produces
-`items/a%2Cb`, and matching that URI returns `{"ids": "a,b"}`.
+Reserved expansion can make those two inputs the same URI. `{+ids}`
+leaves a comma literal, so both `["a", "b"]` and `"a,b"` expand to
+`a,b`, and matching that URI returns `{"ids": "a,b"}`. RFC 6570
+specifies expansion rather than a general inverse, so the SDK does
+not split a comma-joined value back into a list.
 
 The exploded form keeps the list, including a comma inside one item.
 `items{/ids*}` expanded with `["a,b", "c"]` produces `items/a%2Cb/c`,
@@ -279,8 +283,10 @@ Three things are happening in the highlighted lines:
 
 * `{name}` matches one segment; `{+name}` keeps the slashes; `{?a,b}`
   pulls from the query string; `{/name*}` splits segments into a list.
-* A non-exploded variable comma-joins a list on expand and returns one
-  string on match. Use `{/name*}` when the handler takes a list.
+* A non-exploded variable comma-joins a list on expand. A successful
+  match returns that value as one string; a simple `{name}` rejects
+  the match when the comma is raw. Use `{/name*}` when the handler
+  takes a list.
 * Two variables with nothing between them, or a second multi-segment
   variable, are rejected at parse time. A parameter bound to a trailing
   `{?...}`/`{&...}` query variable must declare a Python default.
